@@ -1,4 +1,4 @@
-let currentPage = 1;123
+let currentPage = 1;
 const rowsPerPage = 7;
 let tableData = [];
 
@@ -113,4 +113,5 @@ window.goToPage = function(page) {
 };
 
 waitForTableAndInit();
+
 
