@@ -1,1 +1,115 @@
-This is Amit here
+let currentPage = 1;
+const rowsPerPage = 7;
+let tableData = [];
+
+function waitForTableAndInit() {
+  const container = document.getElementById('JSinvoiceTable');
+  if (!container) {
+    setTimeout(waitForTableAndInit, 100);
+    return;
+  }
+  initInvoiceJS();
+}
+
+async function initInvoiceJS() {
+  const container = document.getElementById('JSinvoiceTable');
+  if (!container) return;
+  try {
+    const listSource = await App.getVariable('varListSourceHistory');
+    const invoices = listSource && listSource.data ? listSource.data : [];
+    renderTable(invoices);
+    App.onVariableChange('boolHistoryRefresher', async function() {
+      const latestSource = await App.getVariable('varListSourceHistory');
+      renderTable(latestSource && latestSource.data ? latestSource.data : []);
+    });
+    App.onVariableChange('varListSourceHistory', newValue => {
+      renderTable(newValue && newValue.data ? newValue.data : []);
+    });
+  }
+  catch (err) {
+    console.error('Failed to load invoices:', err);
+    if (container) container.innerText = 'Error loading data';
+  }
+}
+
+function renderTable(data) {
+  // Sort by CreateTime descending (newest first)
+  data = (data || []).sort((a, b) => new Date(b.CreateTime) - new Date(a.CreateTime));
+  tableData = data;
+  currentPage = 1;
+  renderTablePage(currentPage);
+}
+
+function renderTablePage(page) {
+  const container = document.getElementById('JSinvoiceTable');
+  if (!container) return;
+  if (!tableData || !tableData.length) {
+    container.innerHTML = '<em>No invoices found</em>';
+    renderPaginationControls(1, 1);
+    return;
+  }
+  const totalPages = Math.ceil(tableData.length / rowsPerPage);
+  currentPage = Math.max(1, Math.min(page, totalPages));
+  renderPaginationControls(currentPage, totalPages);
+  let html = '<table id="invoices"><thead><tr>'
+    + '<th>File Name</th>'
+    + '<th>Type</th>'
+    + '<th>Upload Date</th>'
+    + '<th>Transactions</th>'
+    + '<th>Status</th>'
+    + '<th>Actions</th>'
+    + '</tr></thead><tbody>';
+  const startIdx = (currentPage - 1) * rowsPerPage;
+  const endIdx = Math.min(startIdx + rowsPerPage, tableData.length);
+  for (let i = startIdx; i < endIdx; i++) {
+    const c = tableData[i];
+    let statusText = String(c.currentStatus) || '';
+    let statusHtml = statusText;
+    if (statusText === '1') {
+      statusHtml = `<span class="status-pill status-processed">Processed</span>`;
+    } else if (statusText === '4') {
+      statusHtml = `<span class="status-pill status-warning">Rejected</span>`;
+    } else if (statusText === '0') {
+      statusHtml = `<span class="status-pill status-pending">Processing</span>`;
+    }
+    let downloadBtn = `<i class="fa-solid fa-download text-blue-600 cursor-pointer" id="download-btn-${i}" title="Download ${c.fileName || ''}"></i>`;
+    html += `<tr>
+      <td class="file-name-column"><b>📜${c.fileName || ''}</b></td>
+      <td class="file-name-column">${c.transactionType || ''}</td>
+      <td class="file-name-column">${c.uploadDate || ''}</td>
+      <td class="file-name-column">${c.transactionsFound || ''}</td>
+      <td>${statusHtml}</td>
+      <td>${downloadBtn}&nbsp;&nbsp;&nbsp;&nbsp;</td>
+    </tr>`;
+  }
+  html += '</tbody></table>';
+  container.innerHTML = html;
+  for (let i = startIdx; i < endIdx; i++) {
+    const c = tableData[i];
+    const btn = document.getElementById(`download-btn-${i}`);
+    if (btn) {
+      btn.onclick = function() {
+        App.setVariable('downloadfilename', c.fileName);
+        App.setVariable('EInvoicing_Output', c.AppsFile);
+        App.setVariable('downloadFileNow', true);
+        console.log('AppsFile set for download:', c.AppsFile);
+      };
+    }
+  }
+}
+
+function renderPaginationControls(page, totalPages) {
+  const controls = document.getElementById('pagination-controls');
+  if (!controls) return;
+  controls.innerHTML = `
+    <button ${page === 1 ? 'disabled' : ''} onclick="goToPage(${page - 1})"><i class="fa fa-chevron-left"></i> Prev</button>
+    <span class="pagination-info">Page ${page} of ${totalPages}</span>
+    <button ${page === totalPages ? 'disabled' : ''} onclick="goToPage(${page + 1})">Next <i class="fa fa-chevron-right"></i></button>
+  `;
+}
+
+window.goToPage = function(page) {
+  renderTablePage(page);
+};
+
+waitForTableAndInit();
