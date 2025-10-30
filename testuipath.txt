@@ -1,117 +1,74 @@
-let currentPage = 1;
-const rowsPerPage = 7;
-let tableData = [];
+let recordHistory = [0, 5, 8, 3, 10, 7]; // Example data; replace with your real data
 
 function waitForTableAndInit() {
-  const container = document.getElementById('JSinvoiceTable');
-  if (!container) {
-    setTimeout(waitForTableAndInit, 100);
-    return;
-  }
-  initInvoiceJS();
+const container = document.getElementById('JSinvoiceTable');
+const canvas = document.getElementById('lineChart');
+if (!container || !canvas) {
+setTimeout(waitForTableAndInit, 100);
+return;
+}
+updateLineChart();
 }
 
-async function initInvoiceJS() {
-  const container = document.getElementById('JSinvoiceTable');
-  if (!container) return;
-  try {
-    const listSource = await App.getVariable('varListSourceHistory');
-    const invoices = listSource && listSource.data ? listSource.data : [];
-    renderTable(invoices);
-    App.onVariableChange('boolHistoryRefresher', async function() {
-      const latestSource = await App.getVariable('varListSourceHistory');
-      renderTable(latestSource && latestSource.data ? latestSource.data : []);
-    });
-    App.onVariableChange('varListSourceHistory', newValue => {
-      renderTable(newValue && newValue.data ? newValue.data : []);
-    });
-  }
-  catch (err) {
-    console.error('Failed to load invoices:', err);
-    if (container) container.innerText = 'Error loading data';
-  }
+function resizeCanvas() {
+const container = document.getElementById('JSinvoiceTable');
+const canvas = document.getElementById('lineChart');
+if (!container || !canvas) return;
+// Set canvas drawing size to match container
+canvas.width = container.offsetWidth;
+canvas.height = container.offsetHeight;
 }
 
-function renderTable(data) {
-  // Sort by CreateTime descending (newest first)
-  data = (data || []).sort((a, b) => new Date(b.CreateTime) - new Date(a.CreateTime));
-  tableData = data;
-  currentPage = 1;
-  renderTablePage(currentPage);
+function updateLineChart() {
+resizeCanvas();
+const canvas = document.getElementById('lineChart');
+if (!canvas) return;
+const ctx = canvas.getContext('2d');
+ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+// Set line width and margin to prevent clipping
+const lineWidth = 3;
+ctx.lineWidth = lineWidth;
+const margin = lineWidth / 2;
+
+// Calculate drawable area
+const w = canvas.width - margin * 2;
+const h = canvas.height - margin * 2;
+const minY = Math.min(...recordHistory);
+const maxY = Math.max(...recordHistory);
+const rangeY = maxY - minY || 1;
+
+// Prepare points for the line
+let points = recordHistory.map((val, idx) => {
+const x = margin + (w / (recordHistory.length - 1)) * idx;
+const y = margin + h - ((val - minY) / rangeY) * h;
+return {x, y};
+});
+
+// Draw the shaded area under the line
+ctx.beginPath();
+ctx.moveTo(points[0].x, canvas.height - margin);
+points.forEach(pt => ctx.lineTo(pt.x, pt.y));
+ctx.lineTo(points[points.length - 1].x, canvas.height - margin);
+ctx.closePath();
+ctx.fillStyle = "#cce6ff";
+ctx.fill();
+
+// Draw the blue line
+ctx.beginPath();
+points.forEach((pt, idx) => {
+if (idx === 0) {
+ctx.moveTo(pt.x, pt.y);
+} else {
+ctx.lineTo(pt.x, pt.y);
+}
+});
+ctx.strokeStyle = '#0074D9';
+ctx.lineWidth = lineWidth;
+ctx.stroke();
 }
 
-function renderTablePage(page) {
-  const container = document.getElementById('JSinvoiceTable');
-  if (!container) return;
-  if (!tableData || !tableData.length) {
-    container.innerHTML = '<em>No invoices found</em>';
-    renderPaginationControls(1, 1);
-    return;
-  }
-  const totalPages = Math.ceil(tableData.length / rowsPerPage);
-  currentPage = Math.max(1, Math.min(page, totalPages));
-  renderPaginationControls(currentPage, totalPages);
-  let html = '<table id="invoices"><thead><tr>'
-    + '<th>File Name</th>'
-    + '<th>Type</th>'
-    + '<th>Upload Date</th>'
-    + '<th>Transactions</th>'
-    + '<th>Status</th>'
-    + '<th>Actions</th>'
-    + '</tr></thead><tbody>';
-  const startIdx = (currentPage - 1) * rowsPerPage;
-  const endIdx = Math.min(startIdx + rowsPerPage, tableData.length);
-  for (let i = startIdx; i < endIdx; i++) {
-    const c = tableData[i];
-    let statusText = String(c.currentStatus) || '';
-    let statusHtml = statusText;
-    if (statusText === '1') {
-      statusHtml = `<span class="status-pill status-processed">Processed</span>`;
-    } else if (statusText === '4') {
-      statusHtml = `<span class="status-pill status-warning">Rejected</span>`;
-    } else if (statusText === '0') {
-      statusHtml = `<span class="status-pill status-pending">Processing</span>`;
-    }
-    let downloadBtn = `<i class="fa-solid fa-download text-blue-600 cursor-pointer" id="download-btn-${i}" title="Download ${c.fileName || ''}"></i>`;
-    html += `<tr>
-      <td class="file-name-column"><b>📜${c.fileName || ''}</b></td>
-      <td class="file-name-column">${c.transactionType || ''}</td>
-      <td class="file-name-column">${c.uploadDate || ''}</td>
-      <td class="file-name-column">${c.transactionsFound || ''}</td>
-      <td>${statusHtml}</td>
-      <td>${downloadBtn}&nbsp;&nbsp;&nbsp;&nbsp;</td>
-    </tr>`;
-  }
-  html += '</tbody></table>';
-  container.innerHTML = html;
-  for (let i = startIdx; i < endIdx; i++) {
-    const c = tableData[i];
-    const btn = document.getElementById(`download-btn-${i}`);
-    if (btn) {
-      btn.onclick = function() {
-        App.setVariable('downloadfilename', c.fileName);
-        App.setVariable('EInvoicing_Output', c.AppsFile);
-        App.setVariable('downloadFileNow', true);
-        console.log('AppsFile set for download:', c.AppsFile);
-      };
-    }
-  }
-}
+// Redraw on window resize for responsiveness
+window.addEventListener('resize', updateLineChart);
 
-function renderPaginationControls(page, totalPages) {
-  const controls = document.getElementById('pagination-controls');
-  if (!controls) return;
-  controls.innerHTML = `
-    <button ${page === 1 ? 'disabled' : ''} onclick="goToPage(${page - 1})"><i class="fa fa-chevron-left"></i> Prev</button>
-    <span class="pagination-info">Page ${page} of ${totalPages}</span>
-    <button ${page === totalPages ? 'disabled' : ''} onclick="goToPage(${page + 1})">Next <i class="fa fa-chevron-right"></i></button>
-  `;
-}
-
-window.goToPage = function(page) {
-  renderTablePage(page);
-};
-
-waitForTableAndInit();
-
-
+waitForTableAndInit(); 
